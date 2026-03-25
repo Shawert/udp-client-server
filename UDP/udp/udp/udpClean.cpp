@@ -1,10 +1,9 @@
+#define _WINSOCK_DEPRECATED_NO_WARNINGS
 #include <stdio.h>
 #include <WinSock2.h>
 #include <iostream>
 #include <string>
 #include <ws2tcpip.h>
-
-#define _WINSOCK_DEPRECATED_NO_WARNINGS
 
 void CreateSocket(int* socketDescriptor, int portNum) {
     WSADATA wsaData;
@@ -12,9 +11,9 @@ void CreateSocket(int* socketDescriptor, int portNum) {
         std::cerr << "WSAStartup error" << std::endl;
         return;
     }
-    //SOCK_DGRAM, soket türü udp olduðu için 
+    //SOCK_DGRAM, soket tÃ¼rÃ¼ udp olduÄŸu iÃ§in
     //AF_INET, IPv4
-    *socketDescriptor = socket(AF_INET, SOCK_DGRAM, 0); 
+    *socketDescriptor = socket(AF_INET, SOCK_DGRAM, 0);
     if (*socketDescriptor == -1) {
         std::cerr << "The socket could not be created" << std::endl;
         return;
@@ -24,8 +23,8 @@ void CreateSocket(int* socketDescriptor, int portNum) {
     serverAddress.sin_family = AF_INET;
     serverAddress.sin_port = htons(portNum);
     serverAddress.sin_addr.s_addr = htonl(INADDR_ANY);
-    
-    //Soketin belirtilen adrese baðlanmasý
+
+    //Soketin belirtilen adrese baÄŸlanmasÄ±
     if (bind(*socketDescriptor, (struct sockaddr*)&serverAddress, sizeof(serverAddress)) == -1) {
         std::cerr << "The socket could not be connected" << std::endl;
         return;
@@ -34,7 +33,7 @@ void CreateSocket(int* socketDescriptor, int portNum) {
     std::cout << "The socket was successfully connected" << std::endl;
 }
 
-//Belirtilen IP adresi ve port numarasýyla iliþkilendirme
+//Belirtilen IP adresi ve port numarasÄ±yla iliÅŸkilendirme
 void SendMessage(int socketDescriptor, const std::string& ipAddress, int portNum, const std::string& message) {
     struct sockaddr_in destAddress {};
     destAddress.sin_family = AF_INET;
@@ -58,7 +57,7 @@ void ReceiveMessage(int socketDescriptor, std::string& receivedMessage) {
     char receivedBytes[bufferSize];
 
     struct sockaddr_in fromAddress {};
-    socklen_t fromAddressLength = sizeof(fromAddress);
+    int fromAddressLength = sizeof(fromAddress);  // Bug fix: socklen_t yerine int (Windows uyumlu)
 
     int bytesRead = recvfrom(socketDescriptor, receivedBytes, bufferSize, 0,
         (struct sockaddr*)&fromAddress, &fromAddressLength);
@@ -78,19 +77,19 @@ int main() {
     std::string choice;
     std::cin >> choice;
 
-    /*Ýstemci seçildiði durumda; 
-    1-) Sunucu ile soket oluþturulur,
-    2-) Sunucuya mesaj gönderilir, 
-    3-) Sunucudan mesaj alýnýr */
+    /*Ä°stemci seÃ§ildiÄŸi durumda;
+    1-) Sunucu ile soket oluÅŸturulur,
+    2-) Sunucuya mesaj gÃ¶nderilir,
+    3-) Sunucudan mesaj alÄ±nÄ±r */
     if (choice == "C" || choice == "c") {
         std::cout << "Starting client" << std::endl;
         int clientSocket;
         CreateSocket(&clientSocket, 60000);
 
         std::string serverIPAddress = "127.0.0.1";
-        int serverPortNum = 60000;
+        int serverPortNum = 50000;  // Bug fix: sunucunun portu 50000, 60000 deÄŸil
 
-        std::string messageToSend = "Merhaba Dünya"; //Sunucuya göndeilren mesaj 
+        std::string messageToSend = "Merhaba Dunya";
         SendMessage(clientSocket, serverIPAddress, serverPortNum, messageToSend);
 
         std::string receivedMessage;
@@ -98,26 +97,42 @@ int main() {
 
         closesocket(clientSocket);
     }
-     /*Sunucu seçildiði durumda; 
-    1-) Sunucu ile soket oluþturulur,
-    2-) Ýstemciden gelen mesaj alýnýr */
+    /*Sunucu seÃ§ildiÄŸi durumda;
+    1-) Sunucu ile soket oluÅŸturulur,
+    2-) Ä°stemciden gelen mesaj alÄ±nÄ±r,
+    3-) Ä°stemciye yanÄ±t gÃ¶nderilir */
     else if (choice == "S" || choice == "s") {
         std::cout << "Starting server" << std::endl;
         int serverSocket;
         CreateSocket(&serverSocket, 50000);
 
-        std::string receivedMessage;
-        ReceiveMessage(serverSocket, receivedMessage);
-
+        // Bug fix: Ä°stemci adresini yakalamak ve yanÄ±t gÃ¶ndermek iÃ§in recvfrom direkt Ã§aÄŸrÄ±lÄ±yor
+        const int bufferSize = 1024;
+        char receivedBytes[bufferSize];
         struct sockaddr_in clientAddress {};
-        socklen_t clientAddressLength = sizeof(clientAddress);
-        int bytesRead = recvfrom(serverSocket, nullptr, 0, 0, (struct sockaddr*)&clientAddress, &clientAddressLength);
+        int clientAddressLength = sizeof(clientAddress);  // Bug fix: socklen_t yerine int
+
+        int bytesRead = recvfrom(serverSocket, receivedBytes, bufferSize, 0,
+            (struct sockaddr*)&clientAddress, &clientAddressLength);
 
         if (bytesRead == -1) {
             std::cerr << "Data could not be retrieved" << std::endl;
         }
         else {
-            std::cout << "The message was sent successfully" << std::endl;
+            std::string receivedMessage(receivedBytes, bytesRead);
+            std::cout << "Received message: " << receivedMessage << std::endl;
+
+            // Bug fix: Ä°stemciye yanÄ±t gÃ¶nder (Ã¶nceden eksikti)
+            std::string response = "Message received";
+            int result = sendto(serverSocket, response.c_str(), response.length(), 0,
+                (struct sockaddr*)&clientAddress, sizeof(clientAddress));
+
+            if (result == -1) {
+                std::cerr << "The message could not be sent" << std::endl;
+            }
+            else {
+                std::cout << "The message was sent successfully" << std::endl;
+            }
         }
         closesocket(serverSocket);
     }
